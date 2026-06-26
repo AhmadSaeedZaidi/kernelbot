@@ -111,6 +111,7 @@ class KernelBackend:
                     req.task,
                     mode,
                     None,
+                    profiler=req.profiler,
                 )
                 for gpu in selected_gpus
             ]
@@ -126,6 +127,7 @@ class KernelBackend:
                         req.task,
                         SubmissionMode.PRIVATE,
                         req.secret_seed,
+                        profiler=req.profiler,
                     )
                     for gpu in selected_gpus
                 ]
@@ -149,6 +151,7 @@ class KernelBackend:
         task: LeaderboardTask,
         mode: SubmissionMode,
         seed: Optional[int],
+        profiler: str | None = None,
     ) -> Optional[FullResult]:
         """
         Function invoked by `leaderboard_cog` to handle a leaderboard run.
@@ -168,6 +171,7 @@ class KernelBackend:
             task=task,
             mode=mode,
             submission_id=submission_id,
+            profiler=profiler,
         )
 
         if result.success:
@@ -207,6 +211,7 @@ class KernelBackend:
         task: Optional[LeaderboardTask],
         mode: SubmissionMode,
         submission_id: int = -1,
+        profiler: str | None = None,
     ) -> Optional[FullResult]:
         """
         Generic function to handle code submissions.
@@ -216,13 +221,15 @@ class KernelBackend:
             name: File name of the submission; used to infer code's language
             task: Task specification, of provided
             submission_id: ID of the submission, only used for display purposes
+            profiler: Optional profiler type (e.g. "nsys") for profile mode
 
         Returns:
             if successful, returns the result of the run.
         """
         launcher = self.launcher_map[gpu_type.value]
         config = build_task_config(
-            task=task, submission_content=code, arch=self._get_arch(gpu_type), mode=mode
+            task=task, submission_content=code, arch=self._get_arch(gpu_type), mode=mode,
+            profiler=profiler,
         )
 
         logger.info("submitting task to runner %s", launcher.name)

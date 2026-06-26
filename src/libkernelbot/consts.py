@@ -149,7 +149,7 @@ CUDA_FLAGS = [
     "-Xptxas=--verbose",
     "-Xptxas=--warn-on-spills",
 ]
-MODAL_CUDA_INCLUDE_DIRS = ["/ThunderKittens/include"]
+MODAL_CUDA_INCLUDE_DIRS: list[str] = []
 
 DEFAULT_GITHUB_TIMEOUT_MINUTES = 10  # Default timeout for GitHub launcher in minutes
 

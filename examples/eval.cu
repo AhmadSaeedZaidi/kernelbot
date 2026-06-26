@@ -405,6 +405,51 @@ int run_benchmarking(PopcornOutput& logger, const std::vector<TestCase>& tests) 
     }
 }
 
+int run_profiling(PopcornOutput& logger, const std::vector<TestCase>& tests) {
+    /**
+     * Executes the kernel for each requested case so that an external profiler
+     * wrapping this process (e.g. Nsight Systems / Nsight Compute) can capture
+     * the GPU activity. Functionally identical bookkeeping to benchmarking:
+     * the profiler is attached by the runner, not by this harness.
+     *
+     * @param logger A PopcornOutput object used for logging results.
+     * @param tests The (typically single) case to profile.
+     * @return EXIT_SUCCESS if the kernel ran and passed, otherwise EXIT_TEST_FAIL.
+     */
+    warm_up(tests.front());
+    bool pass = true;
+    logger.log("benchmark-count", tests.size());
+    for (int i = 0; i < tests.size(); ++i) {
+        const TestCase& tc = tests.at(i);
+        logger.log("benchmark." + std::to_string(i) + ".spec", tc.spec.c_str());
+
+        auto result = benchmark(tc, false, 100, 10e9);
+        if(std::holds_alternative<BenchmarkStats>(result)) {
+            auto &stats = std::get<BenchmarkStats>(result);
+            logger.log("benchmark." + std::to_string(i) + ".status", "pass");
+            logger.log("benchmark." + std::to_string(i) + ".runs", stats.runs);
+            logger.log("benchmark." + std::to_string(i) + ".mean", stats.mean);
+            logger.log("benchmark." + std::to_string(i) + ".std", stats.std);
+            logger.log("benchmark." + std::to_string(i) + ".err", stats.err);
+            logger.log("benchmark." + std::to_string(i) + ".best", stats.best);
+            logger.log("benchmark." + std::to_string(i) + ".worst", stats.worst);
+        } else {
+            auto& rep = std::get<TestReporter>(result);
+            logger.log("benchmark." + std::to_string(i) + ".status", "fail");
+            logger.log("benchmark." + std::to_string(i) + ".error", rep.message().c_str());
+            pass = false;
+        }
+    }
+
+    if(pass) {
+        logger.log("check", "pass");
+        return EXIT_SUCCESS;
+    } else {
+        logger.log("check", "fail");
+        return ExitCodes::EXIT_TEST_FAIL;
+    }
+}
+
 int main(int argc, const char* argv[]) {
     // setup
     PopcornOutput logger = open_logger();
@@ -446,8 +491,10 @@ int main(int argc, const char* argv[]) {
             logger.log("test.0.status", "fail");
             logger.log("test.0.error", rep.message().c_str());
         }
+    } else if (mode == "profile") {
+        return run_profiling(logger, tests);
     } else {
-        // TODO implement script and profile modes
+        // TODO implement script mode
         std::cerr << "Unknown evaluation mode '" << mode << "'" << std::endl;
         return ExitCodes::USAGE_ERROR;
     }

@@ -510,23 +510,127 @@ def profile_program_ncu(
     return run_result, profile_result
 
 
+def profile_program_nsys(
+    call: list[str],
+    seed: Optional[int],
+    timeout: int,
+    multi_gpu: bool,
+    output_dir: Path,
+) -> tuple[RunResult, Optional[ProfileResult]]:
+    assert not multi_gpu, "Multi-GPU profiling not supported for nsys."
+
+    # Virtualized GPUs (Modal, WSL2) can't sync GPU/CPU timestamps, so let CUPTI
+    # do the conversion or nsys aborts post-processing. Needs nsys >= 2024.7.
+    try:
+        cfg = subprocess.run(
+            ["nsys", "-z"], capture_output=True, text=True, timeout=30
+        ).stdout.strip()
+        if cfg:
+            os.makedirs(os.path.dirname(cfg), exist_ok=True)
+            if not os.path.exists(cfg):
+                with open(cfg, "w") as f:
+                    f.write("CuptiUseRawGpuTimestamps=false\n")
+    except (subprocess.SubprocessError, OSError):
+        pass
+
+    # No "--" separator: nsys reads it as an ambiguous option and takes the first
+    # bare token as the app. osrt is skipped: its interposer segfaults the target
+    # at teardown on Modal.
+    call = [
+        "nsys", "profile",
+        "--trace=cuda,nvtx",
+        f"--output={output_dir / 'profile'}",
+        "--force-overwrite=true",
+        "--cuda-memory-usage=true",
+        "--cuda-event-trace=false",
+        "--stats=false",
+    ] + call
+
+    # Tell the Python harness to skip its own torch.profiler (also a CUPTI client)
+    # so it doesn't collide with nsys. The CUDA harness ignores this.
+    run_result = run_program(
+        call, seed=seed, timeout=timeout, multi_gpu=multi_gpu,
+        extra_env={"POPCORN_NCU": "1"},
+    )
+    profile_result = None
+
+    # Run nsys stats for text-based summary
+    try:
+        stats_cmd = [
+            "nsys", "stats",
+            "--format=csv",
+            str(output_dir / "profile.nsys-rep"),
+        ]
+        stats = subprocess.check_output(stats_cmd, text=True)
+        run_result.result["benchmark.0.report"] = base64.b64encode(stats.encode("utf-8")).decode(
+            "utf-8"
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        pass
+
+    if run_result.success:
+        profile_result = ProfileResult(
+            profiler="Nsight-Systems",
+            trace=_directory_to_zip_bytes(output_dir),
+            download_url=None,
+        )
+
+    return run_result, profile_result
+
+
+def static_analyze_cuobjdump(compile_artifact: str) -> dict | None:
+    """
+    Run cuobjdump on a compiled CUDA binary and return static analysis data.
+
+    Returns a dict with 'resource_usage' and 'sass' text, or None if cuobjdump
+    is unavailable or the file doesn't exist (e.g. Python submissions).
+    """
+    if not compile_artifact or not Path(compile_artifact).exists():
+        return None
+
+    sections = {}
+
+    try:
+        usage = subprocess.check_output(
+            ["cuobjdump", "--dump-resource-usage", compile_artifact],
+            text=True, stderr=subprocess.PIPE, timeout=30,
+        )
+        sections["resource_usage"] = usage
+    except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired):
+        pass
+
+    try:
+        sass = subprocess.check_output(
+            ["cuobjdump", "-sass", compile_artifact],
+            text=True, stderr=subprocess.PIPE, timeout=60,
+        )
+        # Truncate SASS if very large (>100KB of text)
+        if len(sass) > 102400:
+            sass = sass[:102400] + (
+                "\n[...] SASS truncated at 100KB. "
+                "Full disassembly available in the saved trace file."
+            )
+        sections["sass"] = sass
+    except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired):
+        pass
+
+    return sections if sections else None
+
+
 def profile_program(
     system: SystemInfo,
     call: list[str],
     seed: Optional[int],
     timeout: int,
     multi_gpu: bool,
+    profiler: str | None = None,
 ) -> tuple[RunResult, Optional[ProfileResult]]:
-    # The runner-specific configuration should implement logic
-    # to fetch the data in this directory and return it as
-    # ProfileResult.download_url.
-    # Insert an extra nested path here so that the resulting zip has all files
-    # in the profile_data/ directory rather than directly in the root.
-
     with tempfile.TemporaryDirectory(dir=".") as tmpdir:
         output_dir = Path(tmpdir) / "profile_data"
         output_dir.mkdir()
-        if system.runtime == "ROCm":
+        if profiler == "nsys":
+            return profile_program_nsys(call, seed, timeout, multi_gpu, output_dir)
+        elif system.runtime == "ROCm":
             return profile_program_roc(call, seed, timeout, multi_gpu, output_dir)
         elif system.runtime == "CUDA":
             return profile_program_ncu(call, seed, timeout, multi_gpu, output_dir)
@@ -547,6 +651,7 @@ def run_single_evaluation(
     ranked_timeout: int = Timeout.RANKED,
     ranking_by: str = "last",
     seed: Optional[int] = None,
+    profiler: str | None = None,
 ) -> tuple[RunResult, Optional[ProfileResult]]:
     """
     A single runner run, either in the context of test files, or in the
@@ -570,7 +675,16 @@ def run_single_evaluation(
         call = call + [mode, cases.name]
 
         if mode == "profile":
-            return profile_program(system, call, seed=seed, timeout=timeout, multi_gpu=multi_gpu)
+            run_result, profile_result = profile_program(
+                system, call, seed=seed, timeout=timeout,
+                multi_gpu=multi_gpu, profiler=profiler,
+            )
+            # Run cuobjdump static analysis on the compiled binary if it exists
+            compile_artifact = call[0]
+            static = static_analyze_cuobjdump(compile_artifact)
+            if static:
+                run_result.result["static_analysis"] = static
+            return run_result, profile_result
 
         return run_program(call, seed=seed, timeout=timeout, multi_gpu=multi_gpu), None
 
@@ -845,6 +959,7 @@ def run_config(config: dict):
         "benchmark_timeout": config.get("benchmark_timeout", Timeout.BENCHMARK),
         "test_timeout": config.get("test_timeout", Timeout.TEST),
         "multi_gpu": config.get("multi_gpu", False),
+        "profiler": config.get("profiler", None),
     }
     if config["lang"] == "py":
         runner = functools.partial(

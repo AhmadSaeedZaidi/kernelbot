@@ -460,6 +460,7 @@ async def run_submission(  # noqa: C901
     file: UploadFile,
     user_info: Annotated[dict, Depends(validate_cli_header)],
     db_context=Depends(get_db),
+    profiler: str | None = Query(None, description="Profiler type (e.g. 'nsys')"),
 ) -> StreamingResponse:
     """An endpoint that runs a submission on a given leaderboard, runner, and GPU type.
     Streams status updates and the final result via Server-Sent Events (SSE).
@@ -472,6 +473,7 @@ async def run_submission(  # noqa: C901
         submission_mode (str): The mode for the submission (test, benchmark, etc.).
         file (UploadFile): The file to run the submission on.
         user_id (str): The validated user ID obtained from the X-Popcorn-Cli-Id header.
+        profiler (str, optional): Profiler type override (e.g., 'nsys' for Nsight Systems).
 
     Raises:
         HTTPException: If the kernelbot is not initialized, or header/input is invalid.
@@ -481,7 +483,7 @@ async def run_submission(  # noqa: C901
     """
     await simple_rate_limit()
     submission_request, submission_mode_enum = await to_submit_info(
-        user_info, submission_mode, file, leaderboard_name, gpu_type, db_context
+        user_info, submission_mode, file, leaderboard_name, gpu_type, db_context, profiler=profiler
     )
     generator = _stream_submission_response(
         submission_request=submission_request,
@@ -522,6 +524,7 @@ async def run_submission_async(
     file: UploadFile,
     user_info: Annotated[dict, Depends(validate_user_header)],
     db_context=Depends(get_db),
+    profiler: str | None = Query(None, description="Profiler type (e.g. 'nsys')"),
 ) -> Any:
     """An endpoint that runs a submission on a given leaderboard, runner, and GPU type.
 
@@ -533,6 +536,7 @@ async def run_submission_async(
         submission_mode (str): The mode for the submission (test, benchmark, etc.).
         file (UploadFile): The file to run the submission on.
         user_id (str): The validated user ID obtained from the X-Popcorn-Cli-Id header.
+        profiler (str, optional): Profiler type override (e.g., 'nsys' for Nsight Systems).
     Raises:
         HTTPException: If the kernelbot is not initialized, or header/input is invalid.
     Returns:
@@ -547,7 +551,7 @@ async def run_submission_async(
         # throw error if submission request is invalid
         try:
             submission_request, submission_mode_enum = await to_submit_info(
-                user_info, submission_mode, file, leaderboard_name, gpu_type, db_context
+                user_info, submission_mode, file, leaderboard_name, gpu_type, db_context, profiler=profiler
             )
 
             req = prepare_submission(submission_request, backend_instance, submission_mode_enum)

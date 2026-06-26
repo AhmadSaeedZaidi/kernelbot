@@ -174,6 +174,7 @@ def build_task_config(
     submission_content: str = None,
     arch: str = None,
     mode: SubmissionMode = None,
+    profiler: str | None = None,
 ) -> dict:
     all_files = {}
     for n, c in task.files.items():
@@ -194,6 +195,7 @@ def build_task_config(
         "ranking_by": task.ranking_by.value,
         "seed": task.seed,
         "multi_gpu": task.multi_gpu,
+        "profiler": profiler,
     }
 
     if task.lang == Language.Python:

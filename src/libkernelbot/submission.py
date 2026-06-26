@@ -31,6 +31,7 @@ class SubmissionRequest:
     gpus: Union[None, str, list]
     leaderboard: Optional[str]
     identity_type: Optional[str] = None
+    profiler: str | None = None
 
 
 @dataclasses.dataclass
