@@ -155,6 +155,7 @@ def test_build_task_config_python(leaderboard_task):
         "ranked_timeout": 180,
         "ranking_by": "geom",
         "seed": None,
+        "profiler": None,
     }
 
     assert result == expected
@@ -209,6 +210,7 @@ def test_build_task_config_cuda():
         "ranked_timeout": 180,
         "ranking_by": "geom",
         "seed": None,
+        "profiler": None,
         "compile_flags": [],
         "defines": {"DEBUG": "1"},
     }

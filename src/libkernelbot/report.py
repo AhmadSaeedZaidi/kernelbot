@@ -315,7 +315,9 @@ def _handle_crash_report(report: RunResultReport, run_result: EvalResult):
     return False
 
 
-def _shortname(spec: str):
+def _shortname(spec: str | None):
+    if not spec:
+        return "profile"
     return spec.replace(": ", "=").replace("; ", "_")
 
 
@@ -349,15 +351,16 @@ def generate_report(result: FullResult, extra_text: str = "") -> RunResultReport
             make_benchmark_log(bench_run.run),
         )
 
-    profile_runs = [v for k, v in runs.items() if k.startswith("profile")]
+    profile_runs = [(k, v) for k, v in runs.items() if k.startswith("profile")]
     if len(profile_runs) > 0:
-        for prof_run in profile_runs:
+        for key, prof_run in profile_runs:
             if _handle_crash_report(report, prof_run):
                 return report
 
             if prof_run.profile.trace is not None:
+                spec = prof_run.run.result.get("benchmark.0.spec") or key
                 report.add_log(
-                    f"Profiling {prof_run.run.result.get('benchmark.0.spec')}",
+                    f"Profiling {spec}",
                     make_profile_log(prof_run.run),
                 )
 
@@ -368,13 +371,13 @@ def generate_report(result: FullResult, extra_text: str = "") -> RunResultReport
                         prof_run.profile.download_url,
                     )
 
-        for prof_run in profile_runs:
+        for key, prof_run in profile_runs:
             if prof_run.profile is not None:
                 if prof_run.profile.trace is not None:
+                    spec = prof_run.run.result.get("benchmark.0.spec") or key
                     report.add_file(
-                        f"profile-{_shortname(prof_run.run.result.get('benchmark.0.spec'))}.zip",
-                        f"{prof_run.profile.profiler} report - "
-                        + prof_run.run.result.get("benchmark.0.spec"),
+                        f"profile-{_shortname(spec)}.zip",
+                        f"{prof_run.profile.profiler} report - {spec}",
                         base64.b64decode(prof_run.profile.trace),
                     )
 

@@ -41,6 +41,14 @@ cuda_image = (
         "gcc-13",
         "g++-13",
         "clang-18",
+        # 12-9 ships nsys 2025.1.x; the 12-6 build (2024.5.1) is too old for
+        # recent drivers and crashes during GPU/CPU timestamp conversion.
+        "cuda-nsight-systems-12-9",
+    )
+    # The nsys package installs under /opt/nvidia/nsight-systems/<ver>/bin, not on PATH.
+    .run_commands(
+        "ln -sf \"$(ls -d /opt/nvidia/nsight-systems/*/bin/nsys | sort -V | tail -1)\" "
+        "/usr/local/bin/nsys"
     )
     .uv_pip_install(
         "ninja~=1.11",
@@ -76,8 +84,15 @@ cuda_image = (
     .env({
         "CUTLASS_PATH": "/opt/cutlass",
         "CPLUS_INCLUDE_PATH": "/opt/cutlass/include:/opt/cutlass/tools/util/include",
+        "BUILD_TS": "20260628_1",
     })
 )
+
+# Ensure profiling tools (ncu, nsys, cuobjdump) can access GPU performance counters
+cuda_image = cuda_image.env({
+    "NVIDIA_DRIVER_CAPABILITIES": "all",
+    "NVIDIA_VISIBLE_DEVICES": "all",
+})
 
 cuda_image = cuda_image.add_local_python_source(
     "libkernelbot",

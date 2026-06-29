@@ -206,6 +206,7 @@ async def to_submit_info(
     leaderboard_name: str,
     gpu_type: str,
     db_context: LeaderboardDB,
+    profiler: str | None = None,
 ) -> tuple[SubmissionRequest, SubmissionMode]:  # noqa: C901
     user_name = user_info["user_name"]
     user_id = user_info["user_id"]
@@ -282,6 +283,7 @@ async def to_submit_info(
             gpus=[gpu_type],
             leaderboard=leaderboard_name,
             identity_type=user_info.get("id_type"),
+            profiler=profiler,
         )
     except UnicodeDecodeError:
         raise HTTPException(

@@ -12,3 +12,4 @@ yoyo.ini
 .venv
 .claude/*
 !.claude/skills/
+*.egg*
